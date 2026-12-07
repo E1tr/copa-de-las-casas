@@ -1,0 +1,612 @@
+"use client";
+
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams, useRouter } from "next/navigation";
+import {
+  Plus,
+  Trash2,
+  Users,
+  Flame,
+  Medal,
+  Crown,
+  Calendar,
+  ChevronDown,
+  ChevronUp,
+  Scale,
+} from "lucide-react";
+import { AppShell } from "@/components/AppShell";
+import { useAuth } from "@/components/AuthProvider";
+import { AddPointsModal } from "@/components/AddPointsModal";
+import {
+  HOUSE_META,
+  formatMonthLabel,
+  getCurrentMonthKey,
+  isValidMonthKey,
+  type HouseName,
+} from "@/lib/houses";
+
+interface HouseMember {
+  id: string;
+  username: string;
+  role: "director" | "student";
+  isPrefect: boolean;
+  points: number;
+  quizScore: number | null;
+  quizTimeSeconds: number | null;
+}
+
+interface HouseStanding {
+  house: HouseName;
+  memberCount: number;
+  totalPoints: number;
+  averagePoints: number;
+  prefect: {
+    id: string;
+    username: string;
+    quizScore: number | null;
+    quizTimeSeconds: number | null;
+  } | null;
+  members: HouseMember[];
+}
+
+interface IndividualEntry {
+  id: string;
+  username: string;
+  role: "director" | "student";
+  house: HouseName;
+  isPrefect: boolean;
+  points: number;
+}
+
+interface LogEntry {
+  id: string;
+  userId: string;
+  userName: string;
+  house: HouseName;
+  ruleTitle: string;
+  note: string;
+  points: number;
+  awardedByName: string;
+  monthKey: string;
+  createdAt: string;
+}
+
+interface DashboardResponse {
+  monthKey: string;
+  currentMonth: string;
+  availableMonths: string[];
+  houses: HouseStanding[];
+  individualRanking: IndividualEntry[];
+  recentLogs: LogEntry[];
+  unassignedCount: number;
+}
+
+function DashboardContent() {
+  const { user } = useAuth();
+  const searchParams = useSearchParams();
+  const router = useRouter();
+
+  const initialMonth = searchParams.get("month");
+  const [monthKey, setMonthKey] = useState<string>(
+    initialMonth && isValidMonthKey(initialMonth)
+      ? initialMonth
+      : getCurrentMonthKey()
+  );
+
+  const [data, setData] = useState<DashboardResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"feed" | "individual">("feed");
+  const [expandedHouses, setExpandedHouses] = useState<Record<string, boolean>>({
+    Gryffindor: true,
+    Hufflepuff: true,
+    Ravenclaw: true,
+    Slytherin: false,
+  });
+
+  const [pointsModalOpen, setPointsModalOpen] = useState(false);
+  const [deletingLogId, setDeletingLogId] = useState<string | null>(null);
+
+  const loadDashboard = useCallback(async (targetMonth: string) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(
+        `/api/dashboard?month=${encodeURIComponent(targetMonth)}`,
+        { cache: "no-store" }
+      );
+      if (res.status === 401) {
+        router.push("/login");
+        return;
+      }
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json.error || "No se pudo cargar el marcador.");
+        return;
+      }
+      setData(json as DashboardResponse);
+    } catch {
+      setError("Error de conexión al cargar la Copa.");
+    } finally {
+      setLoading(false);
+    }
+  }, [router]);
+
+  useEffect(() => {
+    void loadDashboard(monthKey);
+  }, [monthKey, loadDashboard]);
+
+  const isDirector = user?.role === "director";
+
+  const maxPositiveAverage = useMemo(() => {
+    if (!data) return 1;
+    const positives = data.houses.map((h) => Math.max(0, h.averagePoints));
+    return Math.max(10, ...positives);
+  }, [data]);
+
+  const studentsWithHouse = useMemo(() => {
+    if (!data) return [];
+    return data.individualRanking.map((m) => ({
+      id: m.id,
+      username: m.username,
+      house: m.house,
+    }));
+  }, [data]);
+
+  async function handleDeleteLog(logId: string) {
+    if (!isDirector) return;
+    setDeletingLogId(logId);
+    try {
+      const res = await fetch(`/api/logs/${logId}`, { method: "DELETE" });
+      if (res.ok) {
+        await loadDashboard(monthKey);
+      }
+    } finally {
+      setDeletingLogId(null);
+    }
+  }
+
+  function toggleHouse(house: HouseName) {
+    setExpandedHouses((prev) => ({ ...prev, [house]: !prev[house] }));
+  }
+
+  return (
+    <AppShell>
+      <div className="space-y-6">
+        {/* Cabecera del Mes y Botón Director */}
+        <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-amber-400/90 mb-1">
+              <Scale className="w-3.5 h-3.5" />
+              Ranking ponderado por media de miembros
+            </div>
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-zinc-100 capitalize">
+              Copa de {formatMonthLabel(monthKey)}
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-2.5 flex-wrap">
+            {/* Selector de mes YYYY-MM */}
+            <div className="relative flex items-center bg-[#12151e] border border-white/10 rounded-xl px-3 py-2">
+              <Calendar className="w-4 h-4 text-zinc-400 mr-2 shrink-0" />
+              <select
+                value={monthKey}
+                onChange={(e) => setMonthKey(e.target.value)}
+                aria-label="Seleccionar mes"
+                className="bg-transparent text-xs sm:text-sm font-semibold text-zinc-100 focus:outline-none cursor-pointer pr-1 capitalize"
+              >
+                {(data?.availableMonths ?? [monthKey]).map((m) => (
+                  <option
+                    key={m}
+                    value={m}
+                    className="bg-[#12151e] text-zinc-100"
+                  >
+                    {m} · {formatMonthLabel(m)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Botón Añadir/Restar Puntos — EXCLUSIVO DIRECTOR */}
+            {isDirector && (
+              <button
+                type="button"
+                onClick={() => setPointsModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold px-4 py-2.5 text-xs sm:text-sm shadow-[0_0_20px_-4px_rgba(245,158,11,0.5)] transition-all cursor-pointer"
+              >
+                <Plus className="w-4 h-4 stroke-[2.5]" />
+                <span>Añadir / Restar Puntos</span>
+              </button>
+            )}
+          </div>
+        </section>
+
+        {error && (
+          <div className="rounded-2xl bg-red-950/50 border border-red-800/60 p-4 text-sm text-red-200">
+            {error}
+          </div>
+        )}
+
+        {/* Tarjetas de las 4 Casas */}
+        {loading && !data ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {[1, 2, 3, 4].map((i) => (
+              <div
+                key={i}
+                className="h-52 rounded-2xl bg-[#12151e] border border-white/8 animate-pulse"
+              />
+            ))}
+          </div>
+        ) : (
+          <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {data?.houses.map((item, idx) => {
+              const meta = HOUSE_META[item.house];
+              const isLeader =
+                idx === 0 && item.memberCount > 0 && item.averagePoints > 0;
+              const barPercent =
+                item.memberCount === 0
+                  ? 0
+                  : item.averagePoints <= 0
+                  ? 4
+                  : Math.min(
+                      100,
+                      Math.max(8, (item.averagePoints / maxPositiveAverage) * 100)
+                    );
+              const isExpanded = Boolean(expandedHouses[item.house]);
+
+              return (
+                <article
+                  key={item.house}
+                  style={{
+                    backgroundImage: `linear-gradient(155deg, ${meta.bgTint} 0%, rgba(18,21,30,0.96) 52%)`,
+                  }}
+                  className={`rounded-2xl bg-[#12151e] border ${
+                    isLeader
+                      ? `${meta.borderClass} ${meta.glowClass}`
+                      : "border-white/8"
+                  } p-5 transition-all`}
+                >
+                  {/* Fila superior: Posición + Casa + Media Principal */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="h-11 w-11 shrink-0 rounded-xl bg-black/35 border border-white/10 flex items-center justify-center text-2xl">
+                        {meta.emoji}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] font-bold px-1.5 py-0.5 rounded-md bg-white/8 text-zinc-300">
+                            #{idx + 1}
+                          </span>
+                          <h2 className="font-display text-lg font-bold text-zinc-100 truncate">
+                            {item.house}
+                          </h2>
+                          {isLeader && (
+                            <span className="text-xs" title="Líder del mes">
+                              👑
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-zinc-400 truncate mt-0.5">
+                          {item.memberCount === 0
+                            ? "Casa vacía · Lista para fichajes"
+                            : `${item.memberCount} ${
+                                item.memberCount === 1 ? "miembro" : "miembros"
+                              } · Total bruto: ${
+                                item.totalPoints > 0
+                                  ? `+${item.totalPoints}`
+                                  : item.totalPoints
+                              } pts`}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Dato Principal: Media de puntos */}
+                    <div className="text-right shrink-0">
+                      <p className="text-2xl sm:text-3xl font-extrabold tracking-tight text-zinc-50 leading-none">
+                        {item.averagePoints > 0
+                          ? `+${item.averagePoints.toFixed(1)}`
+                          : item.averagePoints.toFixed(1)}
+                      </p>
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mt-1">
+                        media / miembro
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Barra de Progreso Oficial */}
+                  <div className="mt-4 h-2.5 w-full rounded-full bg-black/45 border border-white/5 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full bg-gradient-to-r ${meta.barGradient} transition-all duration-700`}
+                      style={{ width: `${barPercent}%` }}
+                    />
+                  </div>
+
+                  {/* Fila de Prefecto + Toggle Miembros */}
+                  <div className="mt-4 flex items-center justify-between gap-2 flex-wrap">
+                    {item.prefect ? (
+                      <div
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold ${meta.badgeClass}`}
+                      >
+                        <span>🎖️</span>
+                        <span>Prefecto: {item.prefect.username}</span>
+                        {item.prefect.quizScore !== null && (
+                          <span className="opacity-75 text-[10px]">
+                            ({item.prefect.quizScore}/10)
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/5 border border-white/8 px-2.5 py-1 text-[11px] text-zinc-400">
+                        🎖️ Sin Prefecto todavía
+                      </span>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => toggleHouse(item.house)}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-zinc-400 hover:text-zinc-100 cursor-pointer"
+                    >
+                      <Users className="w-3.5 h-3.5" />
+                      <span>Miembros ({item.memberCount})</span>
+                      {isExpanded ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Lista de Miembros con sus Puntos Individuales */}
+                  {isExpanded && (
+                    <div className="mt-3 pt-3 border-t border-white/8 space-y-1.5">
+                      {item.members.length === 0 ? (
+                        <p className="text-xs text-zinc-500 italic py-1">
+                          Nadie en las mazmorras todavía... esperando al primer valiente.
+                        </p>
+                      ) : (
+                        item.members.map((m) => (
+                          <div
+                            key={m.id}
+                            className="flex items-center justify-between rounded-xl bg-black/25 px-3 py-2 text-xs"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="font-semibold text-zinc-200 truncate">
+                                {m.username}
+                              </span>
+                              {m.role === "director" && (
+                                <span
+                                  title="Director"
+                                  className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-400 bg-amber-500/10 border border-amber-500/25 px-1.5 py-0.5 rounded-md"
+                                >
+                                  <Crown className="w-2.5 h-2.5" /> Dir
+                                </span>
+                              )}
+                              {m.isPrefect && (
+                                <span title="Prefecto de Casa" className="text-xs">
+                                  🎖️
+                                </span>
+                              )}
+                            </div>
+                            <span
+                              className={`font-bold tabular-nums ${
+                                m.points > 0
+                                  ? "text-emerald-400"
+                                  : m.points < 0
+                                  ? "text-red-400"
+                                  : "text-zinc-500"
+                              }`}
+                            >
+                              {m.points > 0 ? `+${m.points}` : m.points} pts
+                            </span>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </section>
+        )}
+
+        {/* Sección Inferior: Feed de Salseo vs Ranking Individual */}
+        <section className="rounded-2xl bg-[#12151e] border border-white/8 overflow-hidden">
+          <div className="flex items-center justify-between border-b border-white/8 px-4 sm:px-5 py-3 gap-2">
+            <div className="flex items-center gap-1.5 bg-[#0b0d12] p-1 rounded-xl border border-white/8">
+              <button
+                type="button"
+                onClick={() => setActiveTab("feed")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  activeTab === "feed"
+                    ? "bg-[#1c2130] text-amber-200"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                <Flame className="w-3.5 h-3.5" />
+                Feed de Salseo ({data?.recentLogs.length ?? 0})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("individual")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  activeTab === "individual"
+                    ? "bg-[#1c2130] text-amber-200"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                <Medal className="w-3.5 h-3.5" />
+                Ranking Individual
+              </button>
+            </div>
+
+            {data && data.unassignedCount > 0 && (
+              <span className="hidden sm:inline-flex items-center text-[11px] text-zinc-400">
+                🪄 {data.unassignedCount} sin casa
+              </span>
+            )}
+          </div>
+
+          <div className="p-4 sm:p-5">
+            {activeTab === "feed" ? (
+              !data || data.recentLogs.length === 0 ? (
+                <div className="text-center py-10 space-y-2">
+                  <p className="text-sm font-semibold text-zinc-300">
+                    Todavía no hay salseo registrado en {monthKey}
+                  </p>
+                  <p className="text-xs text-zinc-500">
+                    {isDirector
+                      ? 'Usa el botón "Añadir / Restar Puntos" para estrenar el marcador del mes.'
+                      : "En cuanto Daniel reparta los primeros puntos o sanciones, aparecerán aquí en vivo."}
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {data.recentLogs.map((log) => {
+                    const meta = HOUSE_META[log.house];
+                    const isPositive = log.points > 0;
+                    return (
+                      <div
+                        key={log.id}
+                        className="flex items-start justify-between gap-3 rounded-xl bg-[#0d1018] border border-white/6 p-3.5"
+                      >
+                        <div className="flex items-start gap-3 min-w-0">
+                          <div
+                            className={`shrink-0 mt-0.5 px-2.5 py-1 rounded-lg text-xs font-extrabold tabular-nums border ${
+                              isPositive
+                                ? "bg-emerald-950/60 border-emerald-700/50 text-emerald-300"
+                                : "bg-red-950/60 border-red-800/50 text-red-300"
+                            }`}
+                          >
+                            {isPositive ? `+${log.points}` : log.points}
+                          </div>
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-sm font-bold text-zinc-100">
+                                {log.userName}
+                              </span>
+                              <span
+                                className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md border ${meta.badgeClass}`}
+                              >
+                                {meta.emoji} {log.house}
+                              </span>
+                              <span className="text-xs font-semibold text-amber-200/90">
+                                · {log.ruleTitle}
+                              </span>
+                            </div>
+                            {log.note && (
+                              <p className="text-xs text-zinc-300/90 italic">
+                                &ldquo;{log.note}&rdquo;
+                              </p>
+                            )}
+                            <p className="text-[11px] text-zinc-500">
+                              Por {log.awardedByName} ·{" "}
+                              {new Date(log.createdAt).toLocaleString("es-ES", {
+                                day: "2-digit",
+                                month: "short",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </p>
+                          </div>
+                        </div>
+
+                        {isDirector && (
+                          <button
+                            type="button"
+                            disabled={deletingLogId === log.id}
+                            onClick={() => void handleDeleteLog(log.id)}
+                            title="Eliminar registro"
+                            className="shrink-0 p-1.5 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-red-950/40 transition-colors cursor-pointer disabled:opacity-40"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )
+            ) : (
+              <div className="space-y-2">
+                {data?.individualRanking.map((m, idx) => {
+                  const meta = HOUSE_META[m.house];
+                  return (
+                    <div
+                      key={m.id}
+                      className="flex items-center justify-between gap-3 rounded-xl bg-[#0d1018] border border-white/6 px-3.5 py-2.5"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className={`w-6 text-center text-xs font-extrabold ${
+                            idx === 0
+                              ? "text-amber-400"
+                              : idx === 1
+                              ? "text-zinc-300"
+                              : idx === 2
+                              ? "text-amber-700"
+                              : "text-zinc-500"
+                          }`}
+                        >
+                          #{idx + 1}
+                        </span>
+                        <span className="text-base leading-none">{meta.emoji}</span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-sm font-bold text-zinc-100 truncate">
+                              {m.username}
+                            </span>
+                            {m.isPrefect && <span title="Prefecto">🎖️</span>}
+                            {m.role === "director" && (
+                              <Crown className="w-3.5 h-3.5 text-amber-400" />
+                            )}
+                          </div>
+                          <p className="text-[11px] text-zinc-500">{m.house}</p>
+                        </div>
+                      </div>
+                      <span
+                        className={`text-sm font-extrabold tabular-nums ${
+                          m.points > 0
+                            ? "text-emerald-400"
+                            : m.points < 0
+                            ? "text-red-400"
+                            : "text-zinc-400"
+                        }`}
+                      >
+                        {m.points > 0 ? `+${m.points}` : m.points} pts
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
+
+      {/* Modal Exclusivo Director */}
+      {isDirector && (
+        <AddPointsModal
+          open={pointsModalOpen}
+          monthKey={monthKey}
+          students={studentsWithHouse}
+          onClose={() => setPointsModalOpen(false)}
+          onSuccess={() => void loadDashboard(monthKey)}
+        />
+      )}
+    </AppShell>
+  );
+}
+
+export default function HomePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex items-center justify-center text-xs text-zinc-500">
+          Cargando Copa de las Casas...
+        </div>
+      }
+    >
+      <DashboardContent />
+    </Suspense>
+  );
+}
