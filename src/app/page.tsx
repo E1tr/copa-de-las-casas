@@ -183,25 +183,6 @@ function DashboardContent() {
     }));
   }, [data]);
 
-  const azkabanHousePreview = useMemo(() => {
-    if (!activeEvent || !data) return [];
-    return data.houses
-      .filter((h) => h.memberCount > 0)
-      .map((h) => {
-        const rolls = activeEvent.results.filter((r) => r.house === h.house);
-        const rawSum = rolls.reduce((acc, r) => acc + r.points, 0);
-        const avgPerRoller = rolls.length > 0 ? rawSum / rolls.length : null;
-        return {
-          house: h.house,
-          rollers: rolls.length,
-          members: h.memberCount,
-          avgPerRoller,
-          needsBalance: rolls.length > 0 && rolls.length < h.memberCount,
-        };
-      })
-      .filter((item) => item.rollers > 0);
-  }, [activeEvent, data]);
-
   async function handleDeleteLog(logId: string) {
     if (!isDirector) return;
     setDeletingLogId(logId);
@@ -326,11 +307,10 @@ function DashboardContent() {
                     type="button"
                     disabled={closingEvent}
                     onClick={() => void closeEvent()}
-                    title="Cierra la ronda y equilibra automáticamente la media de cada casa según quienes hayan tirado"
                     className="inline-flex items-center gap-1.5 rounded-xl bg-red-950/80 hover:bg-red-900/90 border border-red-600/60 text-red-200 font-bold px-3.5 py-2 text-xs transition-colors disabled:opacity-50 cursor-pointer"
                   >
                     <PowerOff className="w-3.5 h-3.5" />
-                    {closingEvent ? "Cerrando..." : "Cerrar y equilibrar"}
+                    {closingEvent ? "Cerrando..." : "Cerrar evento"}
                   </button>
                 )}
               </div>
@@ -372,43 +352,7 @@ function DashboardContent() {
 
             {/* Lista en tiempo real de tiradas (principalmente para el Director, visible también en vivo) */}
             {isDirector && (
-              <div className="space-y-3 pt-1 border-t border-white/8">
-                {azkabanHousePreview.length > 0 && (
-                  <div className="space-y-1.5">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                      Impacto proporcional en la media al cerrar
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      {azkabanHousePreview.map((item) => {
-                        const meta = HOUSE_META[item.house];
-                        const avg = item.avgPerRoller ?? 0;
-                        return (
-                          <span
-                            key={item.house}
-                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${meta.badgeClass}`}
-                          >
-                            <span>{meta.emoji}</span>
-                            <span>
-                              {item.house} ({item.rollers}/{item.members}):
-                            </span>
-                            <strong className="tabular-nums">
-                              {avg > 0 ? `+${avg.toFixed(1)}` : avg.toFixed(1)}
-                            </strong>
-                            {item.needsBalance && (
-                              <span
-                                title="Al cerrar se aplicará ajuste proporcional para compensar a los ausentes"
-                                className="opacity-75 text-[10px]"
-                              >
-                                ⚖️
-                              </span>
-                            )}
-                          </span>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
+              <div className="space-y-2 pt-1 border-t border-white/8">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                   Tiradas en tiempo real
                 </p>

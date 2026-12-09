@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireDirector } from "@/lib/auth";
 import { resolveAzkabanPool } from "@/lib/azkaban-cards";
-import { closeActiveAzkabanEvents } from "@/lib/azkaban-close";
 import { AzkabanEvent } from "@/models/AzkabanEvent";
 
 export async function POST(request: Request) {
@@ -30,8 +29,11 @@ export async function POST(request: Request) {
 
     const pool = resolveAzkabanPool(body.cardIds);
 
-    // Cerrar cualquier evento anterior (aplicando su ajuste proporcional si procede)
-    await closeActiveAzkabanEvents(auth.user);
+    // Cerrar cualquier evento anterior que siguiera activo
+    await AzkabanEvent.updateMany(
+      { active: true },
+      { $set: { active: false, closedAt: new Date() } }
+    );
 
     const created = await AzkabanEvent.create({
       active: true,

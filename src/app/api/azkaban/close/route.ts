@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireDirector } from "@/lib/auth";
-import { closeActiveAzkabanEvents } from "@/lib/azkaban-close";
+import { AzkabanEvent } from "@/models/AzkabanEvent";
 
 export async function POST() {
   // RBAC ESTRICTO: Solo el Director puede cerrar la Carta de Azkaban
@@ -8,14 +8,14 @@ export async function POST() {
   if (auth.error) return auth.error;
 
   try {
-    const { closedCount, adjustments } = await closeActiveAzkabanEvents(
-      auth.user
+    const res = await AzkabanEvent.updateMany(
+      { active: true },
+      { $set: { active: false, closedAt: new Date() } }
     );
 
     return NextResponse.json({
       ok: true,
-      closedCount,
-      adjustments,
+      closedCount: res.modifiedCount ?? 0,
     });
   } catch (error) {
     console.error("POST /api/azkaban/close error:", error);

@@ -346,7 +346,7 @@ export function AzkabanProvider({ children }: { children: React.ReactNode }) {
                   Activar Carta de Azkaban
                 </h2>
                 <p className="text-xs text-zinc-400 mt-0.5">
-                  Saltará en la pantalla de todos los conectados. Al cerrar el evento, la media de cada casa se equilibra proporcionalmente según quienes hayan tirado.
+                  Saltará automáticamente en la pantalla de todos los alumnos conectados.
                 </p>
               </div>
               <button
