@@ -10,6 +10,7 @@ export interface IPointLog extends Document {
   ruleTitle: string;
   note: string;
   points: number;
+  isHouseAdjustment: boolean;
   awardedBy: mongoose.Types.ObjectId;
   awardedByName: string;
   monthKey: string;
@@ -44,7 +45,7 @@ const PointLogSchema = new Schema<IPointLog>(
       type: String,
       required: true,
       trim: true,
-      maxlength: 100,
+      maxlength: 240,
     },
     note: {
       type: String,
@@ -55,6 +56,10 @@ const PointLogSchema = new Schema<IPointLog>(
     points: {
       type: Number,
       required: true,
+    },
+    isHouseAdjustment: {
+      type: Boolean,
+      default: false,
     },
     awardedBy: {
       type: Schema.Types.ObjectId,

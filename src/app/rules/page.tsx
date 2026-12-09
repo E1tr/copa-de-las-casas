@@ -9,6 +9,8 @@ import {
   X,
   TrendingUp,
   TrendingDown,
+  Flame,
+  AlertTriangle,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthProvider";
@@ -19,6 +21,8 @@ interface RuleItem {
   description: string;
   points: number;
   type: "reward" | "penalty";
+  aggravatedPoints: number | null;
+  aggravatedDescription: string;
 }
 
 export default function RulesPage() {
@@ -36,7 +40,14 @@ export default function RulesPage() {
   const [description, setDescription] = useState("");
   const [type, setType] = useState<"reward" | "penalty">("reward");
   const [points, setPoints] = useState("15");
+  const [hasAggravating, setHasAggravating] = useState(false);
+  const [aggravatedPoints, setAggravatedPoints] = useState("");
+  const [aggravatedDescription, setAggravatedDescription] = useState("");
   const [saving, setSaving] = useState(false);
+
+  // Estado diálogo de confirmación para eliminar (solo Director)
+  const [ruleToDelete, setRuleToDelete] = useState<RuleItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const loadRules = useCallback(async () => {
     setLoading(true);
@@ -66,6 +77,9 @@ export default function RulesPage() {
     setDescription("");
     setType("reward");
     setPoints("15");
+    setHasAggravating(false);
+    setAggravatedPoints("");
+    setAggravatedDescription("");
     setError(null);
     setModalOpen(true);
   }
@@ -76,6 +90,13 @@ export default function RulesPage() {
     setDescription(rule.description);
     setType(rule.type);
     setPoints(String(Math.abs(rule.points)));
+    const ruleHasAgg =
+      rule.aggravatedPoints !== null && rule.aggravatedPoints !== undefined;
+    setHasAggravating(ruleHasAgg);
+    setAggravatedPoints(
+      ruleHasAgg ? String(Math.abs(rule.aggravatedPoints as number)) : ""
+    );
+    setAggravatedDescription(rule.aggravatedDescription ?? "");
     setError(null);
     setModalOpen(true);
   }
@@ -87,15 +108,24 @@ export default function RulesPage() {
     try {
       const url = editingRule ? `/api/rules/${editingRule.id}` : "/api/rules";
       const method = editingRule ? "PATCH" : "POST";
+      const payload: Record<string, unknown> = {
+        title: title.trim(),
+        description: description.trim(),
+        type,
+        points: Math.abs(Number(points) || 0),
+        aggravatedPoints:
+          hasAggravating && aggravatedPoints.trim() !== ""
+            ? Math.abs(Number(aggravatedPoints) || 0)
+            : null,
+        aggravatedDescription: hasAggravating
+          ? aggravatedDescription.trim()
+          : "",
+      };
+
       const res = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: title.trim(),
-          description: description.trim(),
-          type,
-          points: Math.abs(Number(points) || 0),
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -111,10 +141,25 @@ export default function RulesPage() {
     }
   }
 
-  async function handleDelete(id: string) {
-    const res = await fetch(`/api/rules/${id}`, { method: "DELETE" });
-    if (res.ok) {
-      await loadRules();
+  async function handleConfirmDelete() {
+    if (!ruleToDelete) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/rules/${ruleToDelete.id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "No se pudo eliminar la regla.");
+        return;
+      }
+      setRules((prev) => prev.filter((r) => r.id !== ruleToDelete.id));
+      setRuleToDelete(null);
+    } catch {
+      setError("Error de conexión al eliminar la regla.");
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -179,7 +224,7 @@ export default function RulesPage() {
                     key={rule.id}
                     className="rounded-xl bg-[#0b0d12] border border-white/6 p-3.5 flex items-start justify-between gap-3"
                   >
-                    <div className="space-y-1 min-w-0">
+                    <div className="space-y-1.5 min-w-0">
                       <p className="text-sm font-bold text-zinc-100">
                         {rule.title}
                       </p>
@@ -187,6 +232,19 @@ export default function RulesPage() {
                         <p className="text-xs text-zinc-400 leading-relaxed">
                           {rule.description}
                         </p>
+                      )}
+                      {rule.aggravatedPoints != null && (
+                        <div className="inline-flex items-center gap-1.5 rounded-lg bg-orange-950/50 border border-orange-700/45 px-2.5 py-1 text-[11px] text-orange-200">
+                          <Flame className="w-3 h-3 text-orange-400 shrink-0" />
+                          <span>
+                            Agravante:{" "}
+                            {rule.aggravatedDescription || "Versión extra"} (
+                            <strong className="tabular-nums">
+                              +{Math.abs(rule.aggravatedPoints)} pts
+                            </strong>
+                            )
+                          </span>
+                        </div>
                       )}
                     </div>
 
@@ -206,7 +264,7 @@ export default function RulesPage() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => void handleDelete(rule.id)}
+                            onClick={() => setRuleToDelete(rule)}
                             title="Eliminar"
                             className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-red-950/40 cursor-pointer"
                           >
@@ -236,7 +294,7 @@ export default function RulesPage() {
                     key={rule.id}
                     className="rounded-xl bg-[#0b0d12] border border-white/6 p-3.5 flex items-start justify-between gap-3"
                   >
-                    <div className="space-y-1 min-w-0">
+                    <div className="space-y-1.5 min-w-0">
                       <p className="text-sm font-bold text-zinc-100">
                         {rule.title}
                       </p>
@@ -244,6 +302,19 @@ export default function RulesPage() {
                         <p className="text-xs text-zinc-400 leading-relaxed">
                           {rule.description}
                         </p>
+                      )}
+                      {rule.aggravatedPoints != null && (
+                        <div className="inline-flex items-center gap-1.5 rounded-lg bg-orange-950/50 border border-orange-700/45 px-2.5 py-1 text-[11px] text-orange-200">
+                          <Flame className="w-3 h-3 text-orange-400 shrink-0" />
+                          <span>
+                            Agravante:{" "}
+                            {rule.aggravatedDescription || "Penalización extra"} (
+                            <strong className="tabular-nums">
+                              -{Math.abs(rule.aggravatedPoints)} pts
+                            </strong>
+                            )
+                          </span>
+                        </div>
                       )}
                     </div>
 
@@ -263,7 +334,7 @@ export default function RulesPage() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => void handleDelete(rule.id)}
+                            onClick={() => setRuleToDelete(rule)}
                             title="Eliminar"
                             className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-red-950/40 cursor-pointer"
                           >
@@ -283,7 +354,7 @@ export default function RulesPage() {
       {/* Modal Crear / Editar Regla (Exclusivo Director) */}
       {modalOpen && isDirector && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl bg-[#131722] border border-white/10 p-5 shadow-2xl space-y-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#131722] border border-white/10 p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-zinc-100">
                 {editingRule ? "Editar regla" : "Nuevo reto o sanción"}
@@ -358,13 +429,71 @@ export default function RulesPage() {
                   Descripción
                 </label>
                 <textarea
-                  rows={3}
+                  rows={2}
                   maxLength={240}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="¿En qué consiste este mérito o sanción?"
                   className="w-full rounded-xl bg-[#0b0d12] border border-white/10 px-3 py-2.5 text-sm text-zinc-100 focus:outline-none focus:border-amber-500/50 resize-none"
                 />
+              </div>
+
+              {/* Sección opcional de Agravante */}
+              <div className="rounded-xl bg-[#0b0d12] border border-white/8 p-3.5 space-y-3">
+                <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={hasAggravating}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setHasAggravating(next);
+                      if (next && !aggravatedPoints) {
+                        const base = Math.abs(Number(points) || 15);
+                        setAggravatedPoints(String(Math.min(500, base + 10)));
+                      }
+                    }}
+                    className="h-4 w-4 rounded accent-orange-500 cursor-pointer"
+                  />
+                  <span className="text-xs font-semibold text-orange-200 flex items-center gap-1.5">
+                    <Flame className="w-3.5 h-3.5 text-orange-400" />
+                    Añadir versión con agravante (opcional)
+                  </span>
+                </label>
+
+                {hasAggravating && (
+                  <div className="space-y-2.5 pt-1 border-t border-white/8">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                        Puntos totales con agravante (valor absoluto)
+                      </label>
+                      <input
+                        type="number"
+                        required={hasAggravating}
+                        min={1}
+                        max={500}
+                        value={aggravatedPoints}
+                        onChange={(e) => setAggravatedPoints(e.target.value)}
+                        placeholder="Ej: 35"
+                        className="w-full rounded-xl bg-[#12151e] border border-orange-500/30 px-3 py-2 text-sm font-bold text-zinc-100 focus:outline-none focus:border-orange-400"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                        Motivo del agravante
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={200}
+                        value={aggravatedDescription}
+                        onChange={(e) =>
+                          setAggravatedDescription(e.target.value)
+                        }
+                        placeholder="Ej: Jura que es suyo y se demuestra que no"
+                        className="w-full rounded-xl bg-[#12151e] border border-orange-500/30 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-orange-400"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
               {error && (
@@ -390,6 +519,54 @@ export default function RulesPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Diálogo de Confirmación para Eliminar Regla (Exclusivo Director) */}
+      {ruleToDelete && isDirector && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-[#131722] border border-red-800/50 p-5 shadow-2xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="h-10 w-10 shrink-0 rounded-xl bg-red-950/80 border border-red-700/60 flex items-center justify-center text-red-400">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-zinc-100">
+                  ¿Eliminar del catálogo?
+                </h2>
+                <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
+                  Vas a borrar{" "}
+                  <strong className="text-zinc-100">{ruleToDelete.title}</strong>{" "}
+                  (
+                  {ruleToDelete.points > 0
+                    ? `+${ruleToDelete.points}`
+                    : ruleToDelete.points}{" "}
+                  pts) de la base de datos. Los puntos ya registrados en el
+                  historial no se verán afectados.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setRuleToDelete(null)}
+                className="flex-1 rounded-xl border border-white/10 py-2.5 text-xs font-semibold text-zinc-300 hover:bg-white/5 cursor-pointer disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void handleConfirmDelete()}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold py-2.5 text-xs transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {deleting ? "Eliminando..." : "Eliminar"}
+              </button>
+            </div>
           </div>
         </div>
       )}

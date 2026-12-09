@@ -11,6 +11,8 @@ export interface SeedRuleSpec {
   description: string;
   points: number;
   type: "reward" | "penalty";
+  aggravatedPoints?: number;
+  aggravatedDescription?: string;
 }
 
 export const DEFAULT_SEED_PASSWORD = "123456";
@@ -102,5 +104,23 @@ export const SEED_RULES: SeedRuleSpec[] = [
       "Comerse el marrón del grupo, romper algo sin querer o sufrir un golpe de mala suerte absurdo.",
     points: -10,
     type: "penalty",
+  },
+  {
+    title: "Ladrón de Fuego",
+    description:
+      "Mangarse un mechero ajeno con total descaro o llevárselo en el bolsillo por 'despiste'.",
+    points: -20,
+    type: "penalty",
+    aggravatedPoints: -35,
+    aggravatedDescription: "Jura que es suyo y se demuestra que no",
+  },
+  {
+    title: "Derrame Cerebral",
+    description:
+      "Tirar una copa o bebida encima de la mesa, el suelo o un colega inocente.",
+    points: -25,
+    type: "penalty",
+    aggravatedPoints: -35,
+    aggravatedDescription: "Era un cubata recién hecho",
   },
 ];

@@ -63,6 +63,43 @@ export async function PATCH(
         existing.type === "penalty" ? -absPoints : absPoints;
     }
 
+    if ("aggravatedPoints" in body) {
+      if (body.aggravatedPoints === null || body.aggravatedPoints === "") {
+        existing.aggravatedPoints = null;
+        existing.aggravatedDescription = "";
+      } else {
+        const rawAggravated = Number(body.aggravatedPoints);
+        if (!Number.isFinite(rawAggravated) || Math.trunc(rawAggravated) === 0) {
+          return NextResponse.json(
+            {
+              error:
+                "Los puntos del agravante deben ser un número distinto de 0.",
+            },
+            { status: 400 }
+          );
+        }
+        const absAggravated = Math.min(
+          500,
+          Math.abs(Math.trunc(rawAggravated))
+        );
+        existing.aggravatedPoints =
+          existing.type === "penalty" ? -absAggravated : absAggravated;
+      }
+    } else if (existing.aggravatedPoints != null) {
+      // Alinear signo con el tipo si solo cambió el tipo
+      const absAggravated = Math.abs(existing.aggravatedPoints);
+      existing.aggravatedPoints =
+        existing.type === "penalty" ? -absAggravated : absAggravated;
+    }
+
+    if ("aggravatedDescription" in body) {
+      existing.aggravatedDescription =
+        existing.aggravatedPoints != null &&
+        typeof body.aggravatedDescription === "string"
+          ? body.aggravatedDescription.trim().slice(0, 200)
+          : "";
+    }
+
     await existing.save();
 
     return NextResponse.json({
@@ -72,6 +109,8 @@ export async function PATCH(
         description: existing.description,
         points: existing.points,
         type: existing.type,
+        aggravatedPoints: existing.aggravatedPoints ?? null,
+        aggravatedDescription: existing.aggravatedDescription ?? "",
       },
     });
   } catch (error) {

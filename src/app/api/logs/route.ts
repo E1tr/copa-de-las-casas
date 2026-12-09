@@ -69,6 +69,7 @@ export async function POST(request: Request) {
     const customPoints =
       typeof body.points === "number" ? Math.trunc(body.points) : null;
     const note = typeof body.note === "string" ? body.note.trim() : "";
+    const applyAggravating = Boolean(body.applyAggravating);
     const requestedMonth =
       typeof body.monthKey === "string" ? body.monthKey.trim() : "";
 
@@ -105,9 +106,30 @@ export async function POST(request: Request) {
       const rule = await Rule.findById(ruleId);
       if (rule) {
         resolvedRuleId = rule._id;
-        if (!resolvedTitle) resolvedTitle = rule.title;
+        const useAggravated =
+          applyAggravating &&
+          rule.aggravatedPoints !== null &&
+          rule.aggravatedPoints !== undefined;
+
+        if (!resolvedTitle) {
+          resolvedTitle = useAggravated
+            ? rule.aggravatedDescription
+              ? `${rule.title} · 🔥 Agravante: ${rule.aggravatedDescription}`
+              : `${rule.title} · 🔥 Con agravante`
+            : rule.title;
+        } else if (
+          useAggravated &&
+          !resolvedTitle.toLowerCase().includes("agravante")
+        ) {
+          resolvedTitle = rule.aggravatedDescription
+            ? `${resolvedTitle} · 🔥 Agravante: ${rule.aggravatedDescription}`
+            : `${resolvedTitle} · 🔥 Con agravante`;
+        }
+
         if (resolvedPoints === null || Number.isNaN(resolvedPoints)) {
-          resolvedPoints = rule.points;
+          resolvedPoints = useAggravated
+            ? (rule.aggravatedPoints as number)
+            : rule.points;
         }
       }
     }
@@ -147,7 +169,7 @@ export async function POST(request: Request) {
       userName: targetUser.username,
       house: targetUser.house,
       ruleId: resolvedRuleId,
-      ruleTitle: resolvedTitle,
+      ruleTitle: resolvedTitle.slice(0, 240),
       note: note.slice(0, 280),
       points: resolvedPoints,
       awardedBy: auth.user._id,

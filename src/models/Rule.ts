@@ -6,6 +6,8 @@ export interface IRule extends Document {
   description: string;
   points: number;
   type: "reward" | "penalty";
+  aggravatedPoints: number | null;
+  aggravatedDescription: string;
   createdAt: Date;
 }
 
@@ -31,6 +33,16 @@ const RuleSchema = new Schema<IRule>(
       type: String,
       enum: ["reward", "penalty"],
       required: true,
+    },
+    aggravatedPoints: {
+      type: Number,
+      default: null,
+    },
+    aggravatedDescription: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 200,
     },
   },
   {

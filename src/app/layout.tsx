@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { AuthProvider } from "@/components/AuthProvider";
+import { AzkabanProvider } from "@/components/AzkabanProvider";
 
 export const metadata: Metadata = {
   title: "Copa de las Casas — Hogwarts Edition",
@@ -22,7 +23,9 @@ export default function RootLayout({
   return (
     <html lang="es" className="dark">
       <body className="font-sans antialiased bg-[#0b0d12] text-[#f3f1ea] selection:bg-amber-500/30 selection:text-amber-100">
-        <AuthProvider>{children}</AuthProvider>
+        <AuthProvider>
+          <AzkabanProvider>{children}</AzkabanProvider>
+        </AuthProvider>
       </body>
     </html>
   );

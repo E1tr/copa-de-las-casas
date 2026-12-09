@@ -13,9 +13,13 @@ import {
   ChevronDown,
   ChevronUp,
   Scale,
+  Zap,
+  Dices,
+  PowerOff,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthProvider";
+import { useAzkaban } from "@/components/AzkabanProvider";
 import { AddPointsModal } from "@/components/AddPointsModal";
 import {
   HOUSE_META,
@@ -66,6 +70,7 @@ interface LogEntry {
   ruleTitle: string;
   note: string;
   points: number;
+  isHouseAdjustment?: boolean;
   awardedByName: string;
   monthKey: string;
   createdAt: string;
@@ -83,6 +88,13 @@ interface DashboardResponse {
 
 function DashboardContent() {
   const { user } = useAuth();
+  const {
+    activeEvent,
+    openActivateModal,
+    openRollModal,
+    closeEvent,
+    closingEvent,
+  } = useAzkaban();
   const searchParams = useSearchParams();
   const router = useRouter();
 
@@ -107,33 +119,51 @@ function DashboardContent() {
   const [pointsModalOpen, setPointsModalOpen] = useState(false);
   const [deletingLogId, setDeletingLogId] = useState<string | null>(null);
 
-  const loadDashboard = useCallback(async (targetMonth: string) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch(
-        `/api/dashboard?month=${encodeURIComponent(targetMonth)}`,
-        { cache: "no-store" }
-      );
-      if (res.status === 401) {
-        router.push("/login");
-        return;
+  const loadDashboard = useCallback(
+    async (targetMonth: string, options?: { silent?: boolean }) => {
+      if (!options?.silent) {
+        setLoading(true);
       }
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json.error || "No se pudo cargar el marcador.");
-        return;
+      setError(null);
+      try {
+        const res = await fetch(
+          `/api/dashboard?month=${encodeURIComponent(targetMonth)}`,
+          { cache: "no-store" }
+        );
+        if (res.status === 401) {
+          router.push("/login");
+          return;
+        }
+        const json = await res.json();
+        if (!res.ok) {
+          setError(json.error || "No se pudo cargar el marcador.");
+          return;
+        }
+        setData(json as DashboardResponse);
+      } catch {
+        setError("Error de conexión al cargar la Copa.");
+      } finally {
+        if (!options?.silent) {
+          setLoading(false);
+        }
       }
-      setData(json as DashboardResponse);
-    } catch {
-      setError("Error de conexión al cargar la Copa.");
-    } finally {
-      setLoading(false);
-    }
-  }, [router]);
+    },
+    [router]
+  );
 
   useEffect(() => {
     void loadDashboard(monthKey);
+  }, [monthKey, loadDashboard]);
+
+  // Refrescar marcador silenciosamente cuando alguien tira una Carta de Azkaban
+  useEffect(() => {
+    const handleAzkabanUpdate = () => {
+      void loadDashboard(monthKey, { silent: true });
+    };
+    window.addEventListener("azkaban:updated", handleAzkabanUpdate);
+    return () => {
+      window.removeEventListener("azkaban:updated", handleAzkabanUpdate);
+    };
   }, [monthKey, loadDashboard]);
 
   const isDirector = user?.role === "director";
@@ -152,6 +182,25 @@ function DashboardContent() {
       house: m.house,
     }));
   }, [data]);
+
+  const azkabanHousePreview = useMemo(() => {
+    if (!activeEvent || !data) return [];
+    return data.houses
+      .filter((h) => h.memberCount > 0)
+      .map((h) => {
+        const rolls = activeEvent.results.filter((r) => r.house === h.house);
+        const rawSum = rolls.reduce((acc, r) => acc + r.points, 0);
+        const avgPerRoller = rolls.length > 0 ? rawSum / rolls.length : null;
+        return {
+          house: h.house,
+          rollers: rolls.length,
+          members: h.memberCount,
+          avgPerRoller,
+          needsBalance: rolls.length > 0 && rolls.length < h.memberCount,
+        };
+      })
+      .filter((item) => item.rollers > 0);
+  }, [activeEvent, data]);
 
   async function handleDeleteLog(logId: string) {
     if (!isDirector) return;
@@ -207,19 +256,214 @@ function DashboardContent() {
               </select>
             </div>
 
-            {/* Botón Añadir/Restar Puntos — EXCLUSIVO DIRECTOR */}
+            {/* Botones EXCLUSIVOS DIRECTOR */}
             {isDirector && (
-              <button
-                type="button"
-                onClick={() => setPointsModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold px-4 py-2.5 text-xs sm:text-sm shadow-[0_0_20px_-4px_rgba(245,158,11,0.5)] transition-all cursor-pointer"
-              >
-                <Plus className="w-4 h-4 stroke-[2.5]" />
-                <span>Añadir / Restar Puntos</span>
-              </button>
+              <>
+                {!activeEvent && (
+                  <button
+                    type="button"
+                    onClick={openActivateModal}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-purple-700/90 via-fuchsia-700/90 to-red-700/90 hover:brightness-115 border border-purple-400/40 text-zinc-50 font-bold px-3.5 py-2.5 text-xs sm:text-sm shadow-[0_0_22px_-6px_rgba(168,85,247,0.65)] transition-all cursor-pointer"
+                  >
+                    <Zap className="w-4 h-4 text-amber-300 fill-amber-300" />
+                    <span>⚡ Activar Carta de Azkaban</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setPointsModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold px-4 py-2.5 text-xs sm:text-sm shadow-[0_0_20px_-4px_rgba(245,158,11,0.5)] transition-all cursor-pointer"
+                >
+                  <Plus className="w-4 h-4 stroke-[2.5]" />
+                  <span>Añadir / Restar Puntos</span>
+                </button>
+              </>
             )}
           </div>
         </section>
+
+        {/* Panel EN VIVO: La Carta de Azkaban */}
+        {activeEvent && (
+          <section className="rounded-2xl bg-gradient-to-br from-[#191326] via-[#121420] to-[#1a1016] border border-purple-500/40 p-4 sm:p-5 shadow-[0_0_35px_-10px_rgba(147,51,234,0.45)] space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-red-600/20 border border-red-500/50 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-red-300">
+                    <span className="h-1.5 w-1.5 rounded-full bg-red-400 animate-ping" />
+                    En vivo
+                  </span>
+                  <span className="text-[11px] font-semibold text-purple-300">
+                    {activeEvent.results.length}{" "}
+                    {activeEvent.results.length === 1 ? "tirada" : "tiradas"} registradas
+                  </span>
+                </div>
+                <h2 className="font-display text-lg sm:text-xl font-bold text-zinc-50 flex items-center gap-2">
+                  <Zap className="w-4.5 h-4.5 text-amber-400 shrink-0" />
+                  {activeEvent.title}
+                </h2>
+                {activeEvent.description && (
+                  <p className="text-xs text-zinc-300/90">
+                    {activeEvent.description}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap shrink-0">
+                {!activeEvent.hasRolled && (
+                  <button
+                    type="button"
+                    onClick={openRollModal}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:brightness-110 text-zinc-950 font-extrabold px-3.5 py-2 text-xs shadow cursor-pointer"
+                  >
+                    <Dices className="w-4 h-4" />
+                    Tirar mi carta
+                  </button>
+                )}
+
+                {isDirector && (
+                  <button
+                    type="button"
+                    disabled={closingEvent}
+                    onClick={() => void closeEvent()}
+                    title="Cierra la ronda y equilibra automáticamente la media de cada casa según quienes hayan tirado"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-red-950/80 hover:bg-red-900/90 border border-red-600/60 text-red-200 font-bold px-3.5 py-2 text-xs transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    <PowerOff className="w-3.5 h-3.5" />
+                    {closingEvent ? "Cerrando..." : "Cerrar y equilibrar"}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Resultado propio (si ya tiró) */}
+            {activeEvent.myResult && (
+              <div className="rounded-xl bg-black/35 border border-white/10 px-3.5 py-2.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="text-lg shrink-0">
+                    {activeEvent.myResult.outcomeEmoji}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">
+                      Tu carta en esta ronda
+                    </p>
+                    <p className="text-xs sm:text-sm font-bold text-zinc-100 truncate">
+                      {activeEvent.myResult.outcomeTitle}
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={`shrink-0 text-xs font-extrabold tabular-nums px-2.5 py-1 rounded-lg border ${
+                    activeEvent.myResult.points > 0
+                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                      : activeEvent.myResult.points < 0
+                      ? "bg-red-500/15 border-red-500/40 text-red-300"
+                      : "bg-sky-500/15 border-sky-500/40 text-sky-300"
+                  }`}
+                >
+                  {activeEvent.myResult.points > 0
+                    ? `+${activeEvent.myResult.points} pts`
+                    : activeEvent.myResult.points < 0
+                    ? `${activeEvent.myResult.points} pts`
+                    : "0 pts"}
+                </span>
+              </div>
+            )}
+
+            {/* Lista en tiempo real de tiradas (principalmente para el Director, visible también en vivo) */}
+            {isDirector && (
+              <div className="space-y-3 pt-1 border-t border-white/8">
+                {azkabanHousePreview.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                      Impacto proporcional en la media al cerrar
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {azkabanHousePreview.map((item) => {
+                        const meta = HOUSE_META[item.house];
+                        const avg = item.avgPerRoller ?? 0;
+                        return (
+                          <span
+                            key={item.house}
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${meta.badgeClass}`}
+                          >
+                            <span>{meta.emoji}</span>
+                            <span>
+                              {item.house} ({item.rollers}/{item.members}):
+                            </span>
+                            <strong className="tabular-nums">
+                              {avg > 0 ? `+${avg.toFixed(1)}` : avg.toFixed(1)}
+                            </strong>
+                            {item.needsBalance && (
+                              <span
+                                title="Al cerrar se aplicará ajuste proporcional para compensar a los ausentes"
+                                className="opacity-75 text-[10px]"
+                              >
+                                ⚖️
+                              </span>
+                            )}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                  Tiradas en tiempo real
+                </p>
+                {activeEvent.results.length === 0 ? (
+                  <p className="text-xs text-zinc-500 italic py-1">
+                    Esperando a que los alumnos tiren su carta desde sus móviles...
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {activeEvent.results.map((r) => (
+                      <div
+                        key={r.userId}
+                        className="flex items-center justify-between gap-2 rounded-xl bg-black/40 border border-white/8 px-3 py-2 text-xs"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-base shrink-0">
+                            {r.outcomeEmoji}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="font-bold text-zinc-100 truncate">
+                              {r.username}{" "}
+                              {r.house && (
+                                <span className="text-[11px] font-normal text-zinc-400">
+                                  {HOUSE_META[r.house].emoji}
+                                </span>
+                              )}
+                            </p>
+                            <p className="text-[11px] text-zinc-400 truncate">
+                              {r.outcomeTitle}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`shrink-0 font-extrabold tabular-nums px-2 py-0.5 rounded-md ${
+                            r.points > 0
+                              ? "bg-emerald-500/15 text-emerald-300"
+                              : r.points < 0
+                              ? "bg-red-500/15 text-red-300"
+                              : "bg-sky-500/15 text-sky-300"
+                          }`}
+                        >
+                          {r.points > 0
+                            ? `+${r.points}`
+                            : r.points === 0
+                            ? "0"
+                            : r.points}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        )}
 
         {error && (
           <div className="rounded-2xl bg-red-950/50 border border-red-800/60 p-4 text-sm text-red-200">
@@ -464,6 +708,7 @@ function DashboardContent() {
                   {data.recentLogs.map((log) => {
                     const meta = HOUSE_META[log.house];
                     const isPositive = log.points > 0;
+                    const isNeutral = log.points === 0;
                     return (
                       <div
                         key={log.id}
@@ -474,6 +719,8 @@ function DashboardContent() {
                             className={`shrink-0 mt-0.5 px-2.5 py-1 rounded-lg text-xs font-extrabold tabular-nums border ${
                               isPositive
                                 ? "bg-emerald-950/60 border-emerald-700/50 text-emerald-300"
+                                : isNeutral
+                                ? "bg-sky-950/60 border-sky-700/50 text-sky-300"
                                 : "bg-red-950/60 border-red-800/50 text-red-300"
                             }`}
                           >
@@ -489,6 +736,11 @@ function DashboardContent() {
                               >
                                 {meta.emoji} {log.house}
                               </span>
+                              {log.isHouseAdjustment && (
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-purple-950/70 border border-purple-700/50 text-purple-200">
+                                  ⚖️ Solo media de casa
+                                </span>
+                              )}
                               <span className="text-xs font-semibold text-amber-200/90">
                                 · {log.ruleTitle}
                               </span>

@@ -106,8 +106,18 @@ export async function POST(request: Request) {
           description: spec.description,
           points: spec.points,
           type: spec.type,
+          aggravatedPoints: spec.aggravatedPoints ?? null,
+          aggravatedDescription: spec.aggravatedDescription ?? "",
         });
         createdRules.push(spec.title);
+      } else if (
+        spec.aggravatedPoints !== undefined &&
+        (exists.aggravatedPoints === null ||
+          exists.aggravatedPoints === undefined)
+      ) {
+        exists.aggravatedPoints = spec.aggravatedPoints;
+        exists.aggravatedDescription = spec.aggravatedDescription ?? "";
+        await exists.save();
       }
     }
 

@@ -54,9 +54,24 @@ export async function GET(request: Request) {
       });
     }
 
-    const houseMembers = await User.find({ house: user.house })
+    let houseMembers = await User.find({ house: user.house })
       .select("username isPrefect quizScore quizTimeSeconds quizCompletedAt")
       .lean();
+
+    // Auto-sincronizar si es el único alumno de la casa y ya completó el quiz
+    if (
+      houseMembers.length === 1 &&
+      !houseMembers[0].isPrefect &&
+      (houseMembers[0].quizScore != null || houseMembers[0].quizCompletedAt != null)
+    ) {
+      await recalculateHousePrefect(user.house);
+      houseMembers = await User.find({ house: user.house })
+        .select("username isPrefect quizScore quizTimeSeconds quizCompletedAt")
+        .lean();
+      if (houseMembers[0]?._id.toString() === user._id.toString()) {
+        user.isPrefect = Boolean(houseMembers[0].isPrefect);
+      }
+    }
 
     const leaderboard = houseMembers
       .map((m) => ({
@@ -96,7 +111,7 @@ export async function GET(request: Request) {
       house: user.house,
       canTakeQuiz: true,
       personalBest:
-        user.quizScore !== null
+        user.quizScore != null
           ? {
               score: user.quizScore,
               timeSeconds: user.quizTimeSeconds,
@@ -184,8 +199,8 @@ export async function POST(request: Request) {
       };
     });
 
-    const previousScore = user.quizScore;
-    const previousTime = user.quizTimeSeconds;
+    const previousScore = user.quizScore ?? null;
+    const previousTime = user.quizTimeSeconds ?? null;
 
     const isNewPersonalBest =
       previousScore === null ||
@@ -196,6 +211,9 @@ export async function POST(request: Request) {
     if (isNewPersonalBest) {
       user.quizScore = score;
       user.quizTimeSeconds = durationSeconds;
+      user.quizCompletedAt = new Date();
+      await user.save();
+    } else if (!user.quizCompletedAt) {
       user.quizCompletedAt = new Date();
       await user.save();
     }

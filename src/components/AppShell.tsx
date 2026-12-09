@@ -145,7 +145,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     )}
                   </div>
                   <p className="text-[10px] text-zinc-400">
-                    {user.role === "director"
+                    {user.role === "director" && user.isPrefect
+                      ? "Director · Prefecto"
+                      : user.role === "director"
                       ? "Director"
                       : user.isPrefect
                       ? "Prefecto"

@@ -18,6 +18,8 @@ export async function GET() {
         description: r.description ?? "",
         points: r.points,
         type: r.type,
+        aggravatedPoints: r.aggravatedPoints ?? null,
+        aggravatedDescription: r.aggravatedDescription ?? "",
         createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : null,
       })),
     });
@@ -60,11 +62,38 @@ export async function POST(request: Request) {
     const absPoints = Math.min(500, Math.abs(Math.trunc(rawPoints)));
     const normalizedPoints = type === "penalty" ? -absPoints : absPoints;
 
+    let normalizedAggravatedPoints: number | null = null;
+    let normalizedAggravatedDescription = "";
+
+    const hasAggravatedPoints =
+      body.aggravatedPoints !== undefined &&
+      body.aggravatedPoints !== null &&
+      body.aggravatedPoints !== "";
+
+    if (hasAggravatedPoints) {
+      const rawAggravated = Number(body.aggravatedPoints);
+      if (!Number.isFinite(rawAggravated) || Math.trunc(rawAggravated) === 0) {
+        return NextResponse.json(
+          { error: "Los puntos del agravante deben ser un número distinto de 0." },
+          { status: 400 }
+        );
+      }
+      const absAggravated = Math.min(500, Math.abs(Math.trunc(rawAggravated)));
+      normalizedAggravatedPoints =
+        type === "penalty" ? -absAggravated : absAggravated;
+      normalizedAggravatedDescription =
+        typeof body.aggravatedDescription === "string"
+          ? body.aggravatedDescription.trim().slice(0, 200)
+          : "";
+    }
+
     const created = await Rule.create({
       title,
       description: description.slice(0, 240),
       points: normalizedPoints,
       type,
+      aggravatedPoints: normalizedAggravatedPoints,
+      aggravatedDescription: normalizedAggravatedDescription,
     });
 
     return NextResponse.json(
@@ -75,6 +104,8 @@ export async function POST(request: Request) {
           description: created.description,
           points: created.points,
           type: created.type,
+          aggravatedPoints: created.aggravatedPoints ?? null,
+          aggravatedDescription: created.aggravatedDescription ?? "",
           createdAt: created.createdAt.toISOString(),
         },
       },
